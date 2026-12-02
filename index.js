@@ -230,6 +230,7 @@ app.get('/health', (req, res) => {
     version: '4.3.0',
     pixFix: 'no-deviceSessionId',
     firebase: true,
+    whatsappConfigured: Boolean(process.env.WHATSAPP_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID),
     mercadoPagoToken: Boolean(process.env.MERCADO_PAGO_ACCESS_TOKEN),
     webhookSecret: Boolean(process.env.MERCADO_PAGO_WEBHOOK_SECRET),
     timestamp: new Date().toISOString()
@@ -592,6 +593,8 @@ app.post('/webhook', async (req, res) => {
     console.error('webhook:', error);
   }
 });
+
+require('./whatsapp')(app, authenticateAdmin);
 
 app.use((req, res) => res.status(404).json({ error: 'Rota não encontrada.' }));
 
