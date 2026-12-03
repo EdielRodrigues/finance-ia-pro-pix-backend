@@ -1,1 +1,28 @@
-
+name: WhatsApp mensal
+on:
+  schedule:
+    - cron: '0 12 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: whatsapp-mensal
+  cancel-in-progress: false
+jobs:
+  cobranca:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --ignore-scripts
+      - run: node monthly-whatsapp.js
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          FIREBASE_DATABASE_URL: ${{ secrets.FIREBASE_DATABASE_URL }}
+          MONTHLY_OWNER_UID: ${{ secrets.MONTHLY_OWNER_UID }}
+          WHATSAPP_TOKEN: ${{ secrets.WHATSAPP_TOKEN }}
+          WHATSAPP_PHONE_NUMBER_ID: ${{ secrets.WHATSAPP_PHONE_NUMBER_ID }}
+          MONTHLY_WHATSAPP_ENABLED: ${{ vars.MONTHLY_WHATSAPP_ENABLED }}
