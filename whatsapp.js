@@ -16,8 +16,13 @@ module.exports = function registerWhatsApp(app, authenticateAdmin) {
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      throw Object.assign(new Error('A Meta recusou a solicitação.'), {
-        status: 502, metaCode: data.error?.code, metaSubcode: data.error?.error_subcode
+      const e = data.error || {};
+      const clean = value => typeof value === 'string' ? value.split(token).join('[oculto]').replace(/Bearer\s+\S+/gi, 'Bearer [oculto]').replace(/(access_token=)[^&\s]+/gi, '$1[oculto]').replace(/\bEAA[A-Za-z0-9_-]+\b/g, '[oculto]').replace(/\+?\d{8,16}/g, '[número oculto]').slice(0, 1500) : undefined;
+      const details = clean(e.error_data?.details);
+      const message = clean(e.message) || 'A Meta recusou a solicitação.';
+      const trace = typeof e.fbtrace_id === 'string' && /^[\w-]{1,128}$/.test(e.fbtrace_id) ? e.fbtrace_id : undefined;
+      throw Object.assign(new Error([message, details, trace && `Trace: ${trace}`].filter(Boolean).join(' | ')), {
+        status: 502, metaCode: e.code, metaSubcode: e.error_subcode, metaDetails: details, metaTraceId: trace, metaHttpStatus: response.status
       });
     }
     return data;
@@ -25,7 +30,8 @@ module.exports = function registerWhatsApp(app, authenticateAdmin) {
   function fail(res, error) {
     return res.status(error.status || 502).json({ success: false,
       error: error.status ? error.message : 'Falha na comunicação com a Meta.',
-      metaCode: error.metaCode, metaSubcode: error.metaSubcode });
+      metaCode: error.metaCode, metaSubcode: error.metaSubcode,
+      metaDetails: error.metaDetails, metaTraceId: error.metaTraceId, metaHttpStatus: error.metaHttpStatus });
   }
   app.get('/whatsapp/status', authenticateAdmin, async (req, res) => {
     try {
