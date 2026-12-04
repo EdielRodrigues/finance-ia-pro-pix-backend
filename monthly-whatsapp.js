@@ -2,11 +2,13 @@
 // Standalone Render cron job. No changes to the existing web server.
 const admin = require('firebase-admin');
 const env = process.env;
-const dry = env.MONTHLY_WHATSAPP_ENABLED !== 'true';
+const simulation = String(env.MONTHLY_SIMULATION_DATE || '').trim();
+const dry = Boolean(simulation) || env.MONTHLY_WHATSAPP_ENABLED !== 'true';
+if (simulation && (!/^\d{4}-\d{2}-\d{2}$/.test(simulation) || !Number.isFinite(Date.parse(simulation)) || new Date(simulation).toISOString().slice(0,10)!==simulation)) throw Error('Data de simulação inválida');
 const uid = env.MONTHLY_OWNER_UID;
 if (!uid || /[.#$\[\]/]/.test(uid)) throw Error('Configure MONTHLY_OWNER_UID');
 const iso = d => d.toISOString().slice(0,10);
-const today = new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+const today = simulation || new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const add = (s,n) => { const d=new Date(s+'T12:00:00Z'); d.setUTCDate(d.getUTCDate()+n); return iso(d); };
 const closing = s => { const [y,m]=s.split('-').map(Number); return `${y}-${String(m).padStart(2,'0')}-${Math.min(30,new Date(Date.UTC(y,m,0)).getUTCDate())}`; };
 const entries = c => Object.values(c.entries||{}).filter(e=>e && e.id && /^\d{4}-\d{2}-\d{2}$/.test(e.date||'') && Number.isFinite(Number(e.value)) && Number(e.value)>0);
@@ -27,6 +29,8 @@ async function main(){
  if(!phase){console.log('Sem disparos previstos hoje');return;}
  const cycle=phase==='closing'?today:add(today,-5);
  const clients=(await base.get()).val()||{};
+ let eligible=0, total=0;
+ console.log('Data: '+today+'; modo: '+(dry?'SIMULAÇÃO SEM ENVIO':'REAL')+'; clientes consultados: '+Object.keys(clients).length);
  for(const id of Object.keys(clients)){
   const c=(await base.child(id).get()).val();
   if(!c||c.status!=='active'||c.whatsappConsent!==true)continue;
@@ -34,12 +38,13 @@ async function main(){
   if(!/^55\d{10,11}$/.test(phone)||!String(c.name||'').trim())continue;
   const ref=ledger.child(`${cycle}/${id}`); const old=(await ref.get()).val()||{};
   let es=entries(c).filter(e=>e.date<=cycle);
-  if(phase==='reminder'){if(old.closing?.state!=='accepted')continue;const ids=new Set(old.closing.entryIds||[]);es=es.filter(e=>ids.has(String(e.id)));}
+  if(phase==='reminder'){if(old.closing?.state!=='accepted')continue;const ids=new Set(Object.values(old.closing.entryIds||{}));es=es.filter(e=>ids.has(String(e.id)));}
   if(!es.length||cents(es)<=0||old[phase])continue;
-  if(dry){console.log('Simulação: '+phase+'; '+es.length+' notinhas');continue;}
+  if(dry){eligible++; total+=cents(es); console.log('Simulação: '+phase+'; '+es.length+' notinhas; R$ '+money(cents(es)));continue;}
   const claim=ref.child(phase); const lock=await claim.transaction(v=>v===null?{state:'sending',at:Date.now(),entryIds:es.map(e=>String(e.id)),amountCents:cents(es)}:undefined);
   if(!lock.committed)continue;
   try{const params=phase==='closing'?[c.name,dateBR(cycle),String(es.length),money(cents(es))]:[c.name,dateBR(cycle),money(cents(es))];const messageId=await send(phone,phase==='closing'?'fechamento_mensal':'lembrete_fechamento_5_dias',params);await claim.update({state:'accepted',messageId});}catch(e){await claim.update({state:'review',error:String(e.message).slice(0,120)});console.error('Envio requer revisão; sem repetição automática');}
  }
+ if(dry) console.log('Resumo: '+eligible+' cobranças elegíveis; total R$ '+money(total)+'; nenhuma mensagem enviada.');
 }
 main().catch(e=>{console.error('Falha na execução:',e.message);process.exitCode=1;}).finally(async()=>{await Promise.all(admin.apps.map(a=>a.delete()));});
