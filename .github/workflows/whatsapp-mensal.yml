@@ -33,3 +33,6 @@ jobs:
           WHATSAPP_PHONE_NUMBER_ID: ${{ secrets.WHATSAPP_PHONE_NUMBER_ID }}
           MONTHLY_WHATSAPP_ENABLED: ${{ github.event_name == 'schedule' && vars.MONTHLY_WHATSAPP_ENABLED || 'false' }}
           MONTHLY_SIMULATION_DATE: ${{ inputs.simulation_date }}
+
+          MONTHLY_PIX_KEY: ${{ secrets.MONTHLY_PIX_KEY }}
+          MONTHLY_PIX_NAME: ${{ vars.MONTHLY_PIX_NAME }}
