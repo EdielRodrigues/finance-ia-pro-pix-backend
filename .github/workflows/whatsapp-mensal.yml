@@ -3,6 +3,12 @@ on:
   schedule:
     - cron: '0 12 * * *'
   workflow_dispatch:
+    inputs:
+      simulation_date:
+        description: Data de simulação (AAAA-MM-DD; sem envio)
+        required: false
+        default: ""
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -25,4 +31,5 @@ jobs:
           MONTHLY_OWNER_UID: ${{ secrets.MONTHLY_OWNER_UID }}
           WHATSAPP_TOKEN: ${{ secrets.WHATSAPP_TOKEN }}
           WHATSAPP_PHONE_NUMBER_ID: ${{ secrets.WHATSAPP_PHONE_NUMBER_ID }}
-          MONTHLY_WHATSAPP_ENABLED: ${{ vars.MONTHLY_WHATSAPP_ENABLED }}
+          MONTHLY_WHATSAPP_ENABLED: ${{ github.event_name == 'schedule' && vars.MONTHLY_WHATSAPP_ENABLED || 'false' }}
+          MONTHLY_SIMULATION_DATE: ${{ inputs.simulation_date }}
