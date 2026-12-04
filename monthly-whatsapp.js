@@ -14,6 +14,9 @@ const closing = s => { const [y,m]=s.split('-').map(Number); return `${y}-${Stri
 const entries = c => Object.values(c.entries||{}).filter(e=>e && e.id && /^\d{4}-\d{2}-\d{2}$/.test(e.date||'') && Number.isFinite(Number(e.value)) && Number(e.value)>0);
 const cents = es => es.reduce((n,e)=>n+Math.round(Number(e.value)*100),0);
 const money = n => (n/100).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+const pixKey = String(env.MONTHLY_PIX_KEY || '').trim();
+const pixName = String(env.MONTHLY_PIX_NAME || '').trim();
+const validPix = Boolean(pixKey && pixName && pixKey.length<=140 && pixName.length<=100 && !/[\r\n\t]/.test(pixKey+pixName));
 const dateBR = s => s.split('-').reverse().join('/');
 async function send(phone,name,params){
  const response=await fetch(`https://graph.facebook.com/${env.WHATSAPP_GRAPH_VERSION||'v23.0'}/${env.WHATSAPP_PHONE_NUMBER_ID}/messages`,{method:'POST',headers:{Authorization:`Bearer ${env.WHATSAPP_TOKEN}`,'Content-Type':'application/json'},body:JSON.stringify({messaging_product:'whatsapp',to:phone,type:'template',template:{name,language:{code:'pt_BR'},components:[{type:'body',parameters:params.map(text=>({type:'text',text:String(text)}))}]}}),signal:AbortSignal.timeout(20000)});
@@ -24,6 +27,7 @@ async function main(){
  const sa=JSON.parse(raw); sa.private_key=sa.private_key.replace(/\\n/g,'\n');
  admin.initializeApp({credential:admin.credential.cert(sa),databaseURL:env.FIREBASE_DATABASE_URL});
  const db=admin.database(), base=db.ref(`finance/${uid}/v10/monthlyClients`), ledger=db.ref(`monthlyWhatsApp/${uid}`);
+ if(!dry&&!validPix)throw Error('Configure MONTHLY_PIX_KEY e MONTHLY_PIX_NAME');
  if(!dry&&(!env.WHATSAPP_TOKEN||!/^\d+$/.test(env.WHATSAPP_PHONE_NUMBER_ID||'')))throw Error('WhatsApp não configurado');
  const phase=today===closing(today)?'closing':add(today,-5)===closing(add(today,-5))?'reminder':null;
  if(!phase){console.log('Sem disparos previstos hoje');return;}
@@ -43,8 +47,9 @@ async function main(){
   if(dry){eligible++; total+=cents(es); console.log('Simulação: '+phase+'; '+es.length+' notinhas; R$ '+money(cents(es)));continue;}
   const claim=ref.child(phase); const lock=await claim.transaction(v=>v===null?{state:'sending',at:Date.now(),entryIds:es.map(e=>String(e.id)),amountCents:cents(es)}:undefined);
   if(!lock.committed)continue;
-  try{const params=phase==='closing'?[c.name,dateBR(cycle),String(es.length),money(cents(es))]:[c.name,dateBR(cycle),money(cents(es))];const messageId=await send(phone,phase==='closing'?'fechamento_mensal':'lembrete_fechamento_5_dias',params);await claim.update({state:'accepted',messageId});}catch(e){await claim.update({state:'review',error:String(e.message).slice(0,120)});console.error('Envio requer revisão; sem repetição automática');}
+  try{const params=phase==='closing'?[c.name,dateBR(cycle),String(es.length),money(cents(es))]:[c.name,dateBR(cycle),money(cents(es))];const messageId=await send(phone,phase==='closing'?'fechamento_mensal_pix':'lembrete_fechamento_5_dias_pix',[...params,pixKey,pixName]);await claim.update({state:'accepted',messageId});}catch(e){await claim.update({state:'review',error:String(e.message).slice(0,120)});console.error('Envio requer revisão; sem repetição automática');}
  }
+ if(dry) console.log('Pix configurado: '+(validPix?'sim':'não')+'; sem envio.');
  if(dry) console.log('Resumo: '+eligible+' cobranças elegíveis; total R$ '+money(total)+'; nenhuma mensagem enviada.');
 }
 main().catch(e=>{console.error('Falha na execução:',e.message);process.exitCode=1;}).finally(async()=>{await Promise.all(admin.apps.map(a=>a.delete()));});
