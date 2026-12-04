@@ -4,11 +4,19 @@ on:
     - cron: '0 12 * * *'
   workflow_dispatch:
     inputs:
+      mode:
+        description: Modo de execução
+        type: choice
+        default: normal
+        options: [normal, selftest, test_closing, test_reminder]
       simulation_date:
         description: Data de simulação (AAAA-MM-DD; sem envio)
-        required: false
-        default: ""
         type: string
+        required: false
+      confirm_test:
+        description: Confirmo envio individual real ao número de teste
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -24,6 +32,7 @@ jobs:
         with:
           node-version: '24'
       - run: npm install --ignore-scripts
+        if: ${{ inputs.mode != 'selftest' }}
       - run: node monthly-whatsapp.js
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
@@ -33,6 +42,8 @@ jobs:
           WHATSAPP_PHONE_NUMBER_ID: ${{ secrets.WHATSAPP_PHONE_NUMBER_ID }}
           MONTHLY_WHATSAPP_ENABLED: ${{ github.event_name == 'schedule' && vars.MONTHLY_WHATSAPP_ENABLED || 'false' }}
           MONTHLY_SIMULATION_DATE: ${{ inputs.simulation_date }}
-
           MONTHLY_PIX_KEY: ${{ secrets.MONTHLY_PIX_KEY }}
           MONTHLY_PIX_NAME: ${{ vars.MONTHLY_PIX_NAME }}
+          MONTHLY_MODE: ${{ inputs.mode || 'normal' }}
+          MONTHLY_CONFIRM_TEST: ${{ inputs.confirm_test }}
+          MONTHLY_TEST_PHONE: ${{ secrets.MONTHLY_TEST_PHONE }}
