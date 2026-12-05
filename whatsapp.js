@@ -103,7 +103,19 @@ module.exports = function registerWhatsApp(app, authenticateAdmin, db) {
       // Compartilha o registro da cobrança inicial com o agendamento para evitar duplicação.
       claim=db.ref(`monthlyWhatsApp/${uid}/${c.due}/${id}/closing`);
       const lock=await claim.transaction(v=>v===null?{state:'sending',at:Date.now(),entryIds:c.entryIds,amountCents:c.amount,phone:c.phone,source:'manual'}:undefined);
-      if(!lock.committed)return res.status(409).json({error:'Já existe cobrança neste vencimento. Confira o histórico antes de reenviar.'});
+      if(!lock.committed){
+        const previous=lock.snapshot.val();
+        if(previous?.state!=='accepted')return res.status(409).json({error:'Existe um envio em andamento ou pendente de revisão. Confira o WhatsApp.'});
+        if(req.body?.resendConfirmed!==true)return res.status(409).json({error:'Já existe cobrança neste vencimento. Confirme o reenvio.'});
+        // Reenvio separado: preserva o registro original usado pelo agendamento.
+        claim=db.ref(`monthlyWhatsApp/${uid}/${c.due}/${id}/manualResends`);
+        const retry=await claim.transaction(v=>{
+          const old=v||{};
+          if(old.state==='sending'||old.state==='review'||Date.now()-Number(old.at||0)<30000)return undefined;
+          return {state:'sending',at:Date.now(),entryIds:c.entryIds,amountCents:c.amount,phone:c.phone,source:'manual-resend'};
+        });
+        if(!retry.committed)return res.status(409).json({error:'Aguarde 30 segundos entre reenvios ou confira o envio pendente.'});
+      }
       locked=true;
       const fresh=snapshot((await base.get()).val());
       if(JSON.stringify(fresh)!==JSON.stringify(c)){await claim.remove();locked=false;return res.status(409).json({error:'Cadastro ou saldo mudou. Abra o cliente novamente.'});}
