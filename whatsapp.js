@@ -1,6 +1,29 @@
 'use strict';
 
-module.exports = function registerWhatsApp(app, authenticateAdmin) {
+module.exports = function registerWhatsApp(app, authenticateAdmin, db) {
+  const crypto=require('node:crypto');
+  app.get('/whatsapp/webhook',(req,res)=>{
+    const token=process.env.WHATSAPP_VERIFY_TOKEN;
+    if(token && req.query['hub.mode']==='subscribe' && req.query['hub.verify_token']===token)return res.status(200).send(String(req.query['hub.challenge']||''));
+    res.sendStatus(403);
+  });
+  app.post('/whatsapp/webhook',async(req,res)=>{
+    const secret=process.env.WHATSAPP_APP_SECRET, uid=process.env.MONTHLY_OWNER_UID, phoneId=process.env.WHATSAPP_PHONE_NUMBER_ID;
+    if(!secret||!uid||!phoneId||/[.#$\[\]/]/.test(uid)||!req.rawBody)return res.sendStatus(503);
+    const expected='sha256='+crypto.createHmac('sha256',secret).update(req.rawBody).digest('hex');
+    const supplied=String(req.headers['x-hub-signature-256']||'');
+    if(supplied.length!==expected.length||!crypto.timingSafeEqual(Buffer.from(supplied),Buffer.from(expected)))return res.sendStatus(403);
+    try{
+      for(const entry of req.body?.entry||[])for(const change of entry.changes||[]){
+        const v=change.value;if(change.field!=='messages'||String(v?.metadata?.phone_number_id)!==phoneId)continue;
+        for(const m of v.messages||[]){const phone=String(m.from||''),at=Number(m.timestamp)*1000;
+          if(!/^55\d{10,11}$/.test(phone)||!Number.isFinite(at)||at<=0||at>Date.now()+60000)continue;
+          await db.ref(`monthlyWhatsAppReplies/${uid}/${phone}`).transaction(old=>Math.max(Number(old)||0,at));
+        }
+      }
+      res.sendStatus(200);
+    }catch(e){res.sendStatus(500);}
+  });
   async function graph(path, body) {
     const token = (process.env.WHATSAPP_TOKEN || '').trim();
     const id = (process.env.WHATSAPP_PHONE_NUMBER_ID || '').trim();
