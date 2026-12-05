@@ -73,4 +73,46 @@ module.exports = function registerWhatsApp(app, authenticateAdmin, db) {
       res.json({ success: true, accepted: true, messageId: data.messages?.[0]?.id });
     } catch (error) { fail(res, error); }
   });
+  // Cobrança manual: somente a conta proprietária configurada, dados lidos do Firebase.
+  app.post('/whatsapp/monthly/charge', authenticateAdmin, async (req,res)=>{
+    const uid=process.env.MONTHLY_OWNER_UID;
+    const id=req.body?.clientId;
+    if(!uid || req.user.uid!==uid)return res.status(403).json({error:'Conta não autorizada para cobranças.'});
+    if(typeof id!=='string'||! /^[\w-]{1,128}$/.test(id)||req.body?.consentConfirmed!==true)return res.status(400).json({error:'Cliente ou autorização inválida.'});
+    const key=String(process.env.MONTHLY_PIX_KEY||'').trim(), name=String(process.env.MONTHLY_PIX_NAME||'').trim();
+    if(!key||!name||key.length>140||name.length>100||/[\r\n\t]/.test(key+name))return res.status(503).json({error:'Configure o Pix no Render.'});
+    const base=db.ref(`finance/${uid}/v10/monthlyClients/${id}`);
+    const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+    function snapshot(c){
+      if(!c||c.status!=='active'||!String(c.name||'').trim())return null;
+      let phone=String(c.phone||'').replace(/\D/g,'');if(phone.length===10||phone.length===11)phone='55'+phone;
+      if(!/^55\d{10,11}$/.test(phone))return null;
+      let due=c.nextClosingDate;
+      if(typeof due!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(due)||!Number.isFinite(Date.parse(due))||new Date(due).toISOString().slice(0,10)!==due){
+        const [y,m]=today.split('-').map(Number);due=today.slice(0,8)+String(Math.min(new Date(Date.UTC(y,m,0)).getUTCDate(),Math.max(1,Math.min(31,Number(c.closingDay)||30)))).padStart(2,'0');
+      }
+      const entries=Object.values(c.entries||{}).filter(e=>e&&e.id&&Number.isFinite(Number(e.value))&&Number(e.value)>0&&!['received','removed','paid'].includes(e.status));
+      const amount=entries.reduce((n,e)=>n+Math.round(Number(e.value)*100),0);
+      if(!Number.isSafeInteger(amount)||amount<=0)return null;
+      return {phone,due,amount,entryIds:entries.map(e=>String(e.id)).sort(),name:String(c.name).trim().replace(/\s+/g,' ')};
+    }
+    let claim,locked=false;
+    try{
+      const c=snapshot((await base.get()).val());
+      if(!c)return res.status(400).json({error:'Cliente sem saldo pendente, inativo ou telefone inválido.'});
+      // Compartilha o registro da cobrança inicial com o agendamento para evitar duplicação.
+      claim=db.ref(`monthlyWhatsApp/${uid}/${c.due}/${id}/closing`);
+      const lock=await claim.transaction(v=>v===null?{state:'sending',at:Date.now(),entryIds:c.entryIds,amountCents:c.amount,phone:c.phone,source:'manual'}:undefined);
+      if(!lock.committed)return res.status(409).json({error:'Já existe cobrança neste vencimento. Confira o histórico antes de reenviar.'});
+      locked=true;
+      const fresh=snapshot((await base.get()).val());
+      if(JSON.stringify(fresh)!==JSON.stringify(c)){await claim.remove();locked=false;return res.status(409).json({error:'Cadastro ou saldo mudou. Abra o cliente novamente.'});}
+      const params=[c.name,c.due.split('-').reverse().join('/'),String(c.entryIds.length),(c.amount/100).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}),key,name];
+      const data=await graph('/messages',{messaging_product:'whatsapp',to:c.phone,type:'template',template:{name:'fechamento_mensal_pix',language:{code:'pt_BR'},components:[{type:'body',parameters:params.map(text=>({type:'text',text}))}]}});
+      const messageId=data.messages?.[0]?.id;if(!messageId)throw Error('Envio não confirmado');
+      await claim.update({state:'accepted',messageId});
+      res.json({success:true,accepted:true,messageId});
+    }catch(e){if(locked)await claim.update({state:'review',error:'Envio manual requer revisão'}).catch(()=>{});return res.status(502).json({error:'Não foi possível confirmar a cobrança. Confira o WhatsApp antes de tentar novamente.'});}
+  });
+
 };
