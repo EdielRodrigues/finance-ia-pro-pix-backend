@@ -47,3 +47,4 @@ jobs:
           MONTHLY_MODE: ${{ inputs.mode || 'normal' }}
           MONTHLY_CONFIRM_TEST: ${{ inputs.confirm_test }}
           MONTHLY_TEST_PHONE: ${{ secrets.MONTHLY_TEST_PHONE }}
+          MONTHLY_REPLY_WEBHOOK_READY: ${{ vars.MONTHLY_REPLY_WEBHOOK_READY }}
