@@ -1,0 +1,19 @@
+name: Diagnostico de agendamento
+on:
+  schedule:
+    - cron: '3-58/5 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diagnostico:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Registrar disparo
+        env:
+          EVENTO: ${{ github.event_name }}
+        run: |
+          echo "Evento: $EVENTO"
+          date -u '+UTC: %Y-%m-%d %H:%M:%S'
+          TZ=America/Sao_Paulo date '+Brasilia: %Y-%m-%d %H:%M:%S'
