@@ -1,7 +1,8 @@
 name: WhatsApp mensal
 on:
   schedule:
-    - cron: '0 12 * * *'
+    - cron: '5,35 12 * * *'
+    - cron: '5 13,15 * * *'
   workflow_dispatch:
     inputs:
       mode:
