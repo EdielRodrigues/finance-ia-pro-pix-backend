@@ -1,0 +1,30 @@
+name: WhatsApp agenda diária
+on:
+  schedule:
+    - cron: '0 10 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: whatsapp-agenda
+  cancel-in-progress: false
+jobs:
+  agenda:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --ignore-scripts
+      - run: node --check booking-whatsapp.js
+      - run: node booking-whatsapp.js
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          FIREBASE_DATABASE_URL: ${{ secrets.FIREBASE_DATABASE_URL }}
+          MONTHLY_OWNER_UID: ${{ secrets.MONTHLY_OWNER_UID }}
+          WHATSAPP_TOKEN: ${{ secrets.WHATSAPP_TOKEN }}
+          WHATSAPP_PHONE_NUMBER_ID: ${{ secrets.WHATSAPP_PHONE_NUMBER_ID }}
+          BOOKING_TEMPLATE: ${{ vars.BOOKING_TEMPLATE }}
+          BOOKING_WHATSAPP_ENABLED: ${{ github.event_name == 'schedule' && vars.BOOKING_WHATSAPP_ENABLED || 'false' }}
