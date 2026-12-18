@@ -26,5 +26,5 @@ jobs:
           MONTHLY_OWNER_UID: ${{ secrets.MONTHLY_OWNER_UID }}
           WHATSAPP_TOKEN: ${{ secrets.WHATSAPP_TOKEN }}
           WHATSAPP_PHONE_NUMBER_ID: ${{ secrets.WHATSAPP_PHONE_NUMBER_ID }}
-          BOOKING_TEMPLATE: ${{ vars.BOOKING_TEMPLATE }}
-          BOOKING_WHATSAPP_ENABLED: ${{ github.event_name == 'schedule' && vars.BOOKING_WHATSAPP_ENABLED || 'false' }}
+          BOOKING_TEMPLATE: confirmacao_agendamento_diario
+          BOOKING_WHATSAPP_ENABLED: ${{ github.event_name == 'schedule' && 'true' || 'false' }}
