@@ -629,8 +629,56 @@ async function logMonthlyReviewSummary(database, env = process.env, now = new Da
   }
 }
 
+
+/** Explicit, expiring, one-time synthetic reminder; never touches customer records. */
+async function runAuthorizedReminderTest(database, env = process.env, request = fetch, now = () => Date.now()) {
+  if (!env.FINANCES_SINGLE_TEST) return;
+  let cfg;
+  try { cfg = JSON.parse(env.FINANCES_SINGLE_TEST); } catch { return; }
+  const uid = env.MONTHLY_OWNER_UID || '';
+  const token = env.WHATSAPP_TOKEN;
+  const numberId = env.WHATSAPP_PHONE_NUMBER_ID || '';
+  const version = env.WHATSAPP_GRAPH_VERSION || 'v23.0';
+  if (!cfg || !/^test_[a-z0-9]{24,64}$/.test(cfg.id || '') ||
+      !/^55\d{10,11}$/.test(cfg.phone || '') ||
+      !Number.isSafeInteger(cfg.expiresAt) || cfg.expiresAt <= now() || cfg.expiresAt > now() + 30 * 60 * 1000 ||
+      !uid || /[.#$\[\]\/]/.test(uid) || !token || !/^\d+$/.test(numberId) || !/^v\d+\.\d+$/.test(version) ||
+      !env.MONTHLY_PIX_KEY || !env.MONTHLY_PIX_NAME) return;
+  // Separate, persistent lock: on failure or uncertainty never attempt again.
+  const review = database.ref('monthlyWhatsAppManualTests/' + uid + '/' + cfg.id);
+  try {
+    const claim = await review.transaction(v => v === null ? { state: 'sending', at: now() } : undefined);
+    if (!claim.committed) return;
+    if (cfg.expiresAt <= now()) { await review.update({state:'expired'}); return; }
+    const values = ['TESTE - NÃO PAGAR', '22/12/2026', '1', '1,00', env.MONTHLY_PIX_KEY.trim(), env.MONTHLY_PIX_NAME.trim()];
+    try {
+      const r = await request('https://graph.facebook.com/' + version + '/' + numberId + '/messages', {
+        method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({messaging_product:'whatsapp', to:cfg.phone, type:'template', template:{
+          name:'lembrete_fechamento_5_dias_pix', language:{code:'pt_BR'}, components:[{type:'body',parameters:values.map(text=>({type:'text',text}))}]
+        }}), signal: AbortSignal.timeout(20000)
+      });
+      const data = await r.json();
+      if (r.ok && data.messages?.[0]?.id) {
+        await review.update({state:'accepted', acceptedAt:now()});
+        console.info('FINANCES_SINGLE_TEST_RESULT', JSON.stringify({id:cfg.id, state:'accepted'}));
+      } else {
+        const code = Number(data.error?.code || r.status) || 0;
+        await review.update({state:'review', code});
+        console.info('FINANCES_SINGLE_TEST_RESULT', JSON.stringify({id:cfg.id, state:'review', code}));
+      }
+    } catch {
+      await review.update({state:'review', code:'unknown'});
+      console.info('FINANCES_SINGLE_TEST_RESULT', JSON.stringify({id:cfg.id, state:'review', code:'unknown'}));
+    }
+  } catch {
+    console.info('FINANCES_SINGLE_TEST_RESULT', JSON.stringify({id:cfg.id, state:'lock_or_storage_error'}));
+  }
+}
+
 const PORT = Number(process.env.PORT || 10000);
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`Personal Trainer Pix online na porta ${PORT}`);
   void logMonthlyReviewSummary(db);
+  void runAuthorizedReminderTest(db);
 });
