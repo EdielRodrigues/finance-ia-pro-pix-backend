@@ -1,0 +1,12 @@
+name = "finances-whatsapp-agendador"
+main = "src/index.js"
+compatibility_date = "2026-12-23"
+workers_dev = false
+preview_urls = false
+
+[vars]
+FINANCES_BACKEND_URL = "https://finance-ia-pro-pix-backend.onrender.com"
+FINANCES_CRON_MODE = "dry"
+
+[triggers]
+crons = ["7 * * * *"]

@@ -596,6 +596,9 @@ app.post('/webhook', async (req, res) => {
 
 require('./whatsapp')(app, authenticateAdmin, db);
 
+// Agendador externo do FINANCES, desativado até configurar o token.
+app.post('/internal/finances/monthly-cron', require('./cloudflare-cron-route').createHandler());
+
 app.use((req, res) => res.status(404).json({ error: 'Rota não encontrada.' }));
 
 const PORT = Number(process.env.PORT || 10000);
