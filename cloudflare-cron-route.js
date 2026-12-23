@@ -9,7 +9,7 @@ const allowedEnv = [
   'FIREBASE_SERVICE_ACCOUNT', 'FIREBASE_SERVICE_ACCOUNT_JSON', 'FIREBASE_DATABASE_URL',
   'MONTHLY_OWNER_UID', 'MONTHLY_PIX_KEY', 'MONTHLY_PIX_NAME',
   'WHATSAPP_TOKEN', 'WHATSAPP_PHONE_NUMBER_ID', 'WHATSAPP_GRAPH_VERSION',
-  'MONTHLY_REPLY_WEBHOOK_READY', 'NODE_EXTRA_CA_CERTS', 'PATH', 'HOME'
+  'MONTHLY_REPLY_WEBHOOK_READY', 'FINANCES_DAILY_REMINDER_READY', 'NODE_EXTRA_CA_CERTS', 'PATH', 'HOME'
 ];
 const hash = value => createHash('sha256').update(value).digest();
 
@@ -21,7 +21,8 @@ function validToken(auth, expected) {
 function readSummary(stdout) {
   const match = String(stdout).match(/^Resumo: (\d+) cobranças elegíveis; total R\$ ([\d.,]+); (\d+) aceitas pela Meta; (\d+) requerem revisão; (\d+) aguardam autorização diária\.$/m);
   if (!match) return null;
-  return { eligible: Number(match[1]), totalBRL: match[2], accepted: Number(match[3]), review: Number(match[4]), awaitingConsent: Number(match[5]) };
+  const waiting = String(stdout).match(/^Modelo diário aguardando aprovação: (\d+)$/m);
+  return { eligible: Number(match[1]), totalBRL: match[2], accepted: Number(match[3]), review: Number(match[4]), awaitingConsent: Number(match[5]), ...(waiting && Number(waiting[1]) > 0 ? { pendingTemplate: Number(waiting[1]) } : {}) };
 }
 
 function runMonthly(mode, env) {

@@ -632,7 +632,7 @@ async function logMonthlyReviewSummary(database, env = process.env, now = new Da
 
 /** Explicit, expiring, one-time synthetic reminder; never touches customer records. */
 async function runAuthorizedReminderTest(database, env = process.env, request = fetch, now = () => Date.now()) {
-  if (!env.FINANCES_SINGLE_TEST) return;
+  if (!env.FINANCES_SINGLE_TEST || env.FINANCES_DAILY_REMINDER_READY !== 'true') return;
   let cfg;
   try { cfg = JSON.parse(env.FINANCES_SINGLE_TEST); } catch { return; }
   const uid = env.MONTHLY_OWNER_UID || '';
@@ -655,7 +655,7 @@ async function runAuthorizedReminderTest(database, env = process.env, request = 
       const r = await request('https://graph.facebook.com/' + version + '/' + numberId + '/messages', {
         method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
         body: JSON.stringify({messaging_product:'whatsapp', to:cfg.phone, type:'template', template:{
-          name:'lembrete_fechamento_5_dias_pix', language:{code:'pt_BR'}, components:[{type:'body',parameters:values.map(text=>({type:'text',text}))}]
+          name:'aviso_pagamento_pendente_diario', language:{code:'pt_BR'}, components:[{type:'body',parameters:values.map(text=>({type:'text',text}))}]
         }}), signal: AbortSignal.timeout(20000)
       });
       const data = await r.json();
