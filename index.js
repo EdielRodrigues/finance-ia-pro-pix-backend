@@ -656,8 +656,14 @@ async function logMonthlyTemplateSummary(env = process.env, request = fetch) {
         response = await get();
         data = await response.json();
       }
+      if (!response.ok && Number(data.error?.code) === 100) {
+        // Use the edge defaults, which avoids optional-version field selection.
+        url.searchParams.delete('fields');
+        response = await get();
+        data = await response.json();
+      }
       if (!response.ok || !Array.isArray(data.data)) {
-        console.info('FINANCES_TEMPLATE_SUMMARY', JSON.stringify({ error: 'meta_read_failed', code: Number(data.error?.code || response.status) || 0, subcode: Number(data.error?.error_subcode) || 0, reason: /nonexisting field|unknown field|invalid field/i.test(String(data.error?.message || '')) ? 'unsupported_field' : /unsupported get|does not exist|cannot be loaded/i.test(String(data.error?.message || '')) ? 'account_or_access' : 'other' }));
+        console.info('FINANCES_TEMPLATE_SUMMARY', JSON.stringify({ error: 'meta_read_failed', code: Number(data.error?.code || response.status) || 0, subcode: Number(data.error?.error_subcode) || 0, field: (/field \(([A-Za-z0-9_]{1,64})\)/i.exec(String(data.error?.message || '')) || [])[1] || null, nodeType: (/node type \(([A-Za-z0-9_]{1,64})\)/i.exec(String(data.error?.message || '')) || [])[1] || null, reason: /nonexisting field|unknown field|invalid field/i.test(String(data.error?.message || '')) ? 'unsupported_field' : /unsupported get|does not exist|cannot be loaded/i.test(String(data.error?.message || '')) ? 'account_or_access' : 'other' }));
         return;
       }
       for (const row of data.data) {
