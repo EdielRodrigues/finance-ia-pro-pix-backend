@@ -6,7 +6,7 @@ preview_urls = false
 
 [vars]
 FINANCES_BACKEND_URL = "https://finance-ia-pro-pix-backend.onrender.com"
-FINANCES_CRON_MODE = "dry"
+FINANCES_CRON_MODE = "live"
 
 [triggers]
 crons = ["7 * * * *"]
