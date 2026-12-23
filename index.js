@@ -601,7 +601,36 @@ app.post('/internal/finances/monthly-cron', require('./cloudflare-cron-route').c
 
 app.use((req, res) => res.status(404).json({ error: 'Rota não encontrada.' }));
 
+
+/** Read-only daily review diagnostics. No retries, writes, or customer details. */
+async function logMonthlyReviewSummary(database, env = process.env, now = new Date()) {
+  if (env.FINANCES_CF_LIVE !== 'true') return;
+  const uid = env.MONTHLY_OWNER_UID;
+  if (!uid || /[.#$\[\]\/]/.test(uid)) return;
+  const date = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+  try {
+    const snapshot = await database.ref(`monthlyWhatsAppDaily/${uid}/${date}`).orderByChild('state').equalTo('review').once('value');
+    const reasons = Object.create(null);
+    let count = 0;
+    snapshot.forEach(child => {
+      const item = child.val();
+      if (!item || item.state !== 'review') return;
+      const message = typeof item.error === 'string' ? item.error : '';
+      const meta = /^Meta (\d{3,8})$/.exec(message);
+      const reason = meta ? 'meta_' + meta[1] :
+        message === 'Cadastro ou saldo mudou' ? 'changed_record' :
+        /^(fetch failed|The operation was aborted|The operation was aborted due to timeout)$/.test(message) ? 'network_or_timeout' : 'other';
+      reasons[reason] = (reasons[reason] || 0) + 1;
+      count++;
+    });
+    console.info('FINANCES_REVIEW_SUMMARY', JSON.stringify({ date, count, reasons }));
+  } catch {
+    console.warn('FINANCES_REVIEW_SUMMARY', JSON.stringify({ date, error: 'read_failed' }));
+  }
+}
+
 const PORT = Number(process.env.PORT || 10000);
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`Personal Trainer Pix online na porta ${PORT}`);
+  void logMonthlyReviewSummary(db);
 });
