@@ -624,69 +624,8 @@ async function logMonthlyReviewSummary(database, env = process.env, now = new Da
       count++;
     });
     console.info('FINANCES_REVIEW_SUMMARY', JSON.stringify({ date, count, reasons }));
-    if (reasons.meta_132001) await logMonthlyTemplateSummary(env);
   } catch {
     console.warn('FINANCES_REVIEW_SUMMARY', JSON.stringify({ date, error: 'read_failed' }));
-  }
-}
-
-
-/** Fetch template metadata only after a recorded Meta 132001. */
-async function logMonthlyTemplateSummary(env = process.env, request = fetch) {
-  const account = env.WHATSAPP_BUSINESS_ACCOUNT_ID || '';
-  const token = env.WHATSAPP_TOKEN;
-  const version = env.WHATSAPP_GRAPH_VERSION || 'v23.0';
-  if (!/^\d+$/.test(account) || !token || !/^v\d+\.\d+$/.test(version)) {
-    console.info('FINANCES_TEMPLATE_SUMMARY', JSON.stringify({ error: 'not_configured' }));
-    return;
-  }
-  const matches = [];
-  let after = '', complete = false;
-  try {
-    for (let page = 0; page < 5; page++) {
-      const url = new URL('https://graph.facebook.com/' + version + '/' + account + '/message_templates');
-      url.searchParams.set('fields', 'name,language,status,category,components,parameter_format');
-      url.searchParams.set('limit', '100');
-      if (after) url.searchParams.set('after', after);
-      const get = () => request(url, { method: 'GET', headers: { Authorization: 'Bearer ' + token }, signal: AbortSignal.timeout(15000) });
-      let response = await get();
-      let data = await response.json();
-      if (!response.ok && Number(data.error?.code) === 100) {
-        url.searchParams.set('fields', 'name,language,status,category,components');
-        response = await get();
-        data = await response.json();
-      }
-      if (!response.ok && Number(data.error?.code) === 100) {
-        // Use the edge defaults, which avoids optional-version field selection.
-        url.searchParams.delete('fields');
-        response = await get();
-        data = await response.json();
-      }
-      if (!response.ok || !Array.isArray(data.data)) {
-        console.info('FINANCES_TEMPLATE_SUMMARY', JSON.stringify({ error: 'meta_read_failed', code: Number(data.error?.code || response.status) || 0, subcode: Number(data.error?.error_subcode) || 0, field: (/field \(([A-Za-z0-9_]{1,64})\)/i.exec(String(data.error?.message || '')) || [])[1] || null, nodeType: (/node type \(([A-Za-z0-9_]{1,64})\)/i.exec(String(data.error?.message || '')) || [])[1] || null, reason: /nonexisting field|unknown field|invalid field/i.test(String(data.error?.message || '')) ? 'unsupported_field' : /unsupported get|does not exist|cannot be loaded/i.test(String(data.error?.message || '')) ? 'account_or_access' : 'other' }));
-        return;
-      }
-      for (const row of data.data) {
-        if (!/^[a-z0-9_]{1,128}$/.test(row.name || '') || !/(pagamento|cobranca|fechamento|lembrete|atraso|aviso|pix|vencimento)/.test(row.name)) continue;
-        const components = Array.isArray(row.components) ? row.components : [];
-        const body = components.find(x => x.type === 'BODY');
-        const slots = [...new Set((String(body?.text || '').match(/\{\{[a-z_0-9]+\}\}/gi) || []))];
-        matches.push({ name: row.name, language: /^[a-z]{2}(?:_[A-Z]{2})?$/.test(row.language || '') ? row.language : 'other',
-          status: /^[A-Z_]+$/.test(row.status || '') ? row.status : 'other',
-          category: /^[A-Z_]+$/.test(row.category || '') ? row.category : 'other',
-          parameters: slots.length, positional: slots.every(x => /^\{\{\d+\}\}$/.test(x)),
-          componentTypes: components.map(x => /^[A-Z_]+$/.test(x.type || '') ? x.type : 'other'),
-          headerVariable: components.some(x => x.type === 'HEADER' && (x.format !== 'TEXT' || /\{\{/.test(x.text || ''))),
-          buttonVariable: components.some(x => x.type === 'BUTTONS' && (x.buttons || []).some(b => /\{\{/.test(b.url || '') || ['COPY_CODE','OTP','FLOW'].includes(b.type))) });
-      }
-      if (!data.paging?.next) { complete = true; break; }
-      const next = data.paging?.cursors?.after;
-      if (typeof next !== 'string' || !next || next === after) break;
-      after = next;
-    }
-    console.info('FINANCES_TEMPLATE_SUMMARY', JSON.stringify({ complete, templates: matches.slice(0, 50), truncated: matches.length > 50 }));
-  } catch {
-    console.info('FINANCES_TEMPLATE_SUMMARY', JSON.stringify({ error: 'read_failed' }));
   }
 }
 
