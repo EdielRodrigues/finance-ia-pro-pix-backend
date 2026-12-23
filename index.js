@@ -648,10 +648,16 @@ async function logMonthlyTemplateSummary(env = process.env, request = fetch) {
       url.searchParams.set('fields', 'name,language,status,category,components,parameter_format');
       url.searchParams.set('limit', '100');
       if (after) url.searchParams.set('after', after);
-      const response = await request(url, { method: 'GET', headers: { Authorization: 'Bearer ' + token }, signal: AbortSignal.timeout(15000) });
-      const data = await response.json();
+      const get = () => request(url, { method: 'GET', headers: { Authorization: 'Bearer ' + token }, signal: AbortSignal.timeout(15000) });
+      let response = await get();
+      let data = await response.json();
+      if (!response.ok && Number(data.error?.code) === 100) {
+        url.searchParams.set('fields', 'name,language,status,category,components');
+        response = await get();
+        data = await response.json();
+      }
       if (!response.ok || !Array.isArray(data.data)) {
-        console.info('FINANCES_TEMPLATE_SUMMARY', JSON.stringify({ error: 'meta_read_failed', code: Number(data.error?.code || response.status) || 0 }));
+        console.info('FINANCES_TEMPLATE_SUMMARY', JSON.stringify({ error: 'meta_read_failed', code: Number(data.error?.code || response.status) || 0, subcode: Number(data.error?.error_subcode) || 0, reason: /nonexisting field|unknown field|invalid field/i.test(String(data.error?.message || '')) ? 'unsupported_field' : /unsupported get|does not exist|cannot be loaded/i.test(String(data.error?.message || '')) ? 'account_or_access' : 'other' }));
         return;
       }
       for (const row of data.data) {
