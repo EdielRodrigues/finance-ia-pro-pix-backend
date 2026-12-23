@@ -56,8 +56,10 @@ function createHandler({ env = process.env, run = runMonthly } = {}) {
       const { ok, summary } = await run(body.mode, env);
       // Never return raw process logs, individual customer data or secrets.
       const result = { ok: ok === true && !!summary, mode: body.mode, summary: summary || null };
+      console.info('FINANCES_CRON_RESULT', JSON.stringify(result));
       return res.status(result.ok ? 200 : 502).json(result);
     } catch {
+      console.error('FINANCES_CRON_RESULT', JSON.stringify({ ok: false, mode: body.mode, error: 'job_failed' }));
       return res.status(502).json({ ok: false, mode: body.mode, error: 'job_failed' });
     } finally {
       running = false;
